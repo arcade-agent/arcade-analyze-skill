@@ -43,7 +43,7 @@ LAYERS = [
 
 
 def _load_rules(path: Path) -> dict:
-    text = path.read_text()
+    text = path.read_text(encoding="utf-8")
     if path.suffix in (".yml", ".yaml"):
         try:
             import yaml
@@ -214,7 +214,7 @@ def main() -> None:
     if args.output:
         out = Path(args.output).expanduser().resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(md)
+        out.write_text(md, encoding="utf-8")
         print(f"\nValidation report written to: {out}")
 
     emit_summary({

@@ -20,7 +20,7 @@ import argparse
 import json
 from pathlib import Path
 
-from _common import add_common_args, bootstrap, emit_summary, open_in_browser, recover_bundle, smell_name
+from _common import add_common_args, bootstrap, emit_summary, open_in_browser, recover_bundle, report_path, smell_name
 
 
 def _node_id(name: str) -> str:
@@ -251,10 +251,8 @@ def main() -> None:
                             algorithm=args.algorithm, use_llm=args.use_llm)
     model = _build_model(bundle)
 
-    out = (Path(args.output).expanduser().resolve() if args.output
-           else Path.cwd() / "arcade-report" / f"{bundle['repo'].name}-interactive.html")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(render_html(model))
+    out = report_path(args.output, f"{bundle['repo'].name}-interactive.html")
+    out.write_text(render_html(model), encoding="utf-8")
 
     emit_summary({
         "command": "interactive",

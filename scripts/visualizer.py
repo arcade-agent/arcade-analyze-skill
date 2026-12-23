@@ -35,7 +35,7 @@ import json
 from collections import Counter, defaultdict, deque
 from pathlib import Path
 
-from _common import add_common_args, bootstrap, emit_summary, open_in_browser, recover_bundle, smell_name
+from _common import add_common_args, bootstrap, emit_summary, open_in_browser, recover_bundle, report_path, smell_name
 
 
 def _node_id(name: str) -> str:
@@ -1354,7 +1354,7 @@ def _serve(model_path: Path, feedback_path: Path, port: int, auto_open: bool) ->
             path = self.path.split("?")[0]
             if path in ("/", "/index.html"):
                 try:
-                    model = json.loads(model_path.read_text())
+                    model = json.loads(model_path.read_text(encoding="utf-8"))
                     self._send(200, render_html(model, live=True, version=model_version()),
                                "text/html")
                 except (OSError, ValueError):
@@ -1437,7 +1437,7 @@ def main() -> None:
     args = p.parse_args()
 
     if args.from_model:
-        model = json.loads(Path(args.from_model).expanduser().read_text())
+        model = json.loads(Path(args.from_model).expanduser().read_text(encoding="utf-8"))
     else:
         if not args.source:
             p.error("either <source> or --from-model is required")
@@ -1452,10 +1452,8 @@ def main() -> None:
         if args.from_model:
             model_path = Path(args.from_model).expanduser().resolve()
         else:
-            model_path = (Path(args.dump_model).expanduser().resolve() if args.dump_model
-                          else Path.cwd() / "arcade-report" / f"{model['repo']}-model.json")
-            model_path.parent.mkdir(parents=True, exist_ok=True)
-            model_path.write_text(json.dumps(model, indent=2, default=str))
+            model_path = report_path(args.dump_model, f"{model['repo']}-model.json")
+            model_path.write_text(json.dumps(model, indent=2, default=str), encoding="utf-8")
         feedback_path = (Path(args.feedback_out).expanduser().resolve() if args.feedback_out
                          else model_path.with_name(model_path.stem + "-feedback.json"))
         emit_summary({
@@ -1471,12 +1469,10 @@ def main() -> None:
         _serve(model_path, feedback_path, args.port, not args.no_open)
         return
 
-    out = (Path(args.output).expanduser().resolve() if args.output
-           else Path.cwd() / "arcade-report" / f"{model['repo']}-app.html")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(render_html(model))
+    out = report_path(args.output, f"{model['repo']}-app.html")
+    out.write_text(render_html(model), encoding="utf-8")
     if args.dump_model:
-        Path(args.dump_model).expanduser().write_text(json.dumps(model, indent=2, default=str))
+        Path(args.dump_model).expanduser().write_text(json.dumps(model, indent=2, default=str), encoding="utf-8")
 
     emit_summary({
         "command": "visualizer",

@@ -157,7 +157,7 @@ def main() -> None:
     if args.output:
         out = Path(args.output).expanduser().resolve()
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(md)
+        out.write_text(md, encoding="utf-8")
         print(f"\nSystem report written to: {out}")
 
     emit_summary({
