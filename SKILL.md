@@ -81,7 +81,10 @@ a working run.
 Every script except the MCP server (`guard_mcp.py`, which speaks MCP on stdio)
 prints a `===ARCADE_SUMMARY_JSON===` … `===END_ARCADE_SUMMARY_JSON===` block to
 stdout. Parse that block for the structured result and relay it in chat;
-don't try to scrape the human-readable lines.
+don't try to scrape the human-readable lines. If it has a `warnings` list
+(`notices` in the MCP server's `check_architecture`), relay that first: with
+arcade-agent 0.7.0 or older the dependencies themselves can be wrong, so a guard
+verdict is not reliable until arcade-agent is upgraded.
 
 `<source>` is a local directory **or a git URL** — arcade-agent clones the URL
 for you (item 1d). Use this for analyzing repos you don't have locally.
@@ -103,14 +106,16 @@ The default workflow: one codebase → interactive HTML report, auto-opened.
   or `multi` (parse every detected language and relink cross-language edges).
   Auto-detected if omitted, but pass it when you know it to avoid mis-detection
   on polyglot repos.
-- `--algorithm / -a` — recovery algorithm. Default `pkg` (package-based, fast,
-  no LLM). Others: `wca`, `acdc`, `arc`, `limbo`. See `references/algorithms.md`.
+- `--algorithm / -a` — recovery algorithm. Default `pkg` (the folders/packages as
+  they are; fast, no LLM). Others: `wca`, `acdc`, `arc`, `limbo`. See `references/algorithms.md`.
 - `--num-clusters / -n` — target component count for `wca`/`acdc`/`arc`/`limbo`.
 - `--use-llm` — semantic concern + smell detection via the `claude` CLI. Richer
   but slower; only use when the user wants deeper "what concern does each
   component own" analysis. Set `ARCADE_MOCK=1` to dry-run without LLM calls.
 - `--output / -o` — HTML output path. Defaults to
-  `./arcade-report/<name>-<algorithm>.html` in the current directory.
+  `./arcade-report/<name>-<algorithm>.html` in the current directory. A new
+  `arcade-report/` gets its own `.gitignore`, so it stays out of `git status`; to
+  commit a report, write it elsewhere with `-o`.
 - `--also-mermaid` — also write a `.md` Mermaid component diagram next to the
   HTML (useful for pasting a diagram into chat, a README, or a paper).
 - `--no-open` — skip auto-opening (use in headless contexts or when batching).
@@ -119,6 +124,15 @@ Run with `--help` to see them all. Default to `pkg` — fast, deterministic, no
 LLM. The report opens automatically unless `--no-open`. After it runs, relay the
 summary JSON in chat (component breakdown, most severe smells, what the metrics
 imply about modularity) and link the report path.
+
+**Lead with the top-level figures.** With `pkg` they describe the folders as the
+developers laid them out (`"grouping": "folders"`), and so does the HTML report.
+The `recovered` block is arcade-agent's own refined grouping of the same code: it
+moves an entity that only uses one other folder into that folder
+(`moved_entities`), which usually gives better scores and can make a cycle
+disappear. Mention it second, as a suggestion of what might belong elsewhere, and
+name its `hidden_dependencies`: they exist in the code although that grouping no
+longer shows them.
 
 ---
 

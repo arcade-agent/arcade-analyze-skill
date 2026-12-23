@@ -20,15 +20,32 @@ public repo never leaks a personal directory).
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import importlib.util
 import json
 import os
 import subprocess
 import sys
 from pathlib import Path
 
+# The scripts print symbols and names that a Windows console code page cannot
+# encode; without this, `guard.py check` ends in a traceback and exit code 1.
+for _stream in (sys.stdout, sys.stderr):
+    if hasattr(_stream, "reconfigure"):
+        _stream.reconfigure(encoding="utf-8")
+
 # Markers the skill greps for to lift the machine-readable summary out of stdout.
 SUMMARY_BEGIN = "===ARCADE_SUMMARY_JSON==="
 SUMMARY_END = "===END_ARCADE_SUMMARY_JSON==="
+
+_OUTDATED = (
+    "This arcade-agent (0.7.0 or older) misses dependencies used only at file "
+    "level and can match a library import to your own code by its last name. "
+    "Treat a PASS, a FAIL or a missing dependency as unconfirmed until you upgrade."
+)
+
+# What the reader of a result must know about it; emit_summary() adds them.
+warnings: list[str] = []
 
 
 def resolve_home(cli_home: str | None) -> Path | None:
@@ -58,10 +75,12 @@ def bootstrap(cli_home: str | None) -> Path | None:
         src = str(home / "src")
         if src not in sys.path:
             sys.path.insert(0, src)
+        _warn_if_outdated()
         return home
 
     try:
         import arcade_agent  # noqa: F401 - probing the installed package
+        _warn_if_outdated()
         return None
     except ImportError:
         hint = ""
@@ -78,6 +97,18 @@ def bootstrap(cli_home: str | None) -> Path | None:
             "/path/to/arcade-agent\n"
             "  (or set ARCADE_AGENT_HOME) and run with its venv interpreter."
         )
+
+
+def _warn_if_outdated() -> None:
+    """Warn when arcade-agent predates the exact binding of imports.
+
+    A checkout carries the version number of its last release, so look for the
+    module that came with the change instead of comparing versions.
+    """
+    if importlib.util.find_spec("arcade_agent.parsers.jvm") is None:
+        if _OUTDATED not in warnings:
+            warnings.append(_OUTDATED)
+            print(f"[arcade-analyze] WARNING: {_OUTDATED}", file=sys.stderr)
 
 
 def add_common_args(parser: argparse.ArgumentParser) -> None:
@@ -108,9 +139,47 @@ def open_in_browser(path: Path) -> None:
 
 def emit_summary(summary: dict) -> None:
     """Print the machine-readable summary block the skill parses from stdout."""
+    if warnings:
+        summary = {**summary, "warnings": warnings}
     print(f"\n{SUMMARY_BEGIN}")
     print(json.dumps(summary, indent=2, default=str))
     print(SUMMARY_END)
+
+
+def _ignore_in_git(folder: Path) -> None:
+    """Make git ignore a generated folder without touching the repo's own files."""
+    ignore_file = folder / ".gitignore"
+    if folder.is_dir() and not ignore_file.exists():
+        try:
+            ignore_file.write_text("# Written by arcade-analyze.\n*\n", encoding="utf-8")
+        except OSError as exc:  # a read-only cache still serves its purpose
+            print(f"[arcade-analyze] Could not write {ignore_file}: {exc}", file=sys.stderr)
+
+
+def ignore_cache(source: str | Path) -> None:
+    """Keep the parse cache in `source` out of `git status`.
+
+    arcade-agent does this itself after 0.7.0.
+    """
+    _ignore_in_git(Path(source) / ".arcade-cache")
+
+
+def report_path(output: str | None, default_name: str) -> Path:
+    """Where to write a report: --output, else ./arcade-report/<default_name>.
+
+    The default folder usually ends up inside the analyzed repository, so it is
+    created with a .gitignore of its own. A folder that already exists is left
+    as it is: its owner may track the reports on purpose.
+    """
+    if output:
+        out = Path(output).expanduser().resolve()
+        out.parent.mkdir(parents=True, exist_ok=True)
+        return out
+    folder = Path.cwd() / "arcade-report"
+    if not folder.exists():
+        folder.mkdir()
+        _ignore_in_git(folder)
+    return folder / default_name
 
 
 # Generic directory names that aren't a useful project label on their own.
@@ -161,10 +230,64 @@ def ingest_and_parse(source: str, language: str | None,
 
     graph = parse(str(repo.path), language=repo.language,
                   files=[str(f) for f in repo.source_files], use_cache=use_cache)
+    ignore_cache(repo.path)
     print(f"      {graph.num_entities} entities, {graph.num_edges} edges", flush=True)
     if graph.num_entities == 0:
         sys.exit("[arcade-analyze] No entities extracted. Nothing to recover.")
     return repo, graph
+
+
+def recover_architecture(graph, algorithm: str = "pkg", num_clusters: int | None = None):
+    """Recover components; `pkg` gives the folders (packages) as they are.
+
+    arcade-agent's own `pkg` recovery goes one step further: an entity that only
+    uses one other package is moved into that package ("facade refinement"). The
+    move removes the very dependency it is based on, which can hide a cycle
+    between two folders and raises RCI and TurboMQ. Without edges recovery has no
+    reason to move anything, so what is left is the plain package grouping, with
+    the depth and the component names arcade-agent chose.
+    """
+    from arcade_agent.tools.recover import recover
+
+    if algorithm != "pkg":
+        return recover(graph, algorithm=algorithm, num_clusters=num_clusters)
+    return recover(dataclasses.replace(graph, edges=[]),
+                   algorithm=algorithm, num_clusters=num_clusters)
+
+
+def recovered_view(graph, folders) -> dict:
+    """arcade-agent's refined `pkg` grouping, next to the folders it starts from.
+
+    Returns its metrics and smells, the entities it moved to another component,
+    and the dependencies between folders that no longer show because of that.
+    """
+    from arcade_agent.tools.compute_metrics import compute_metrics
+    from arcade_agent.tools.detect_smells import detect_smells
+    from arcade_agent.tools.recover import recover
+
+    arch = recover(graph, algorithm="pkg")
+    # Both groupings start from the same package groups, which "responsibility"
+    # names; a component name can differ when a group ends up empty.
+    folder_name = {c.responsibility: c.name for c in folders.components}
+    recovered_name = {c.name: folder_name[c.responsibility] for c in arch.components}
+    folder_of = {fqn: c.name for c in folders.components for fqn in c.entities}
+    moved = [
+        {"entity": fqn, "from": folder_of[fqn], "to": recovered_name[c.name]}
+        for c in arch.components for fqn in c.entities
+        if folder_of[fqn] != recovered_name[c.name]
+    ]
+    shown = {(recovered_name[a], recovered_name[b])
+             for a, b in arch.component_dependencies(graph)}
+    hidden = sorted(set(folders.component_dependencies(graph)) - shown)
+    return {
+        "num_components": len(arch.components),
+        "metrics": [{"name": m.name, "value": m.value} for m in compute_metrics(arch, graph)],
+        "smells": [{"type": smell_name(s), "severity": s.severity,
+                    "components": [recovered_name.get(c, c) for c in s.affected_components]}
+                   for s in detect_smells(arch, graph)],
+        "moved_entities": sorted(moved, key=lambda m: m["entity"]),
+        "hidden_dependencies": [f"{a} -> {b}" for a, b in hidden],
+    }
 
 
 def recover_bundle(source: str, language: str | None, source_root: str | None = None,
@@ -178,12 +301,10 @@ def recover_bundle(source: str, language: str | None, source_root: str | None = 
     """
     from arcade_agent.tools.compute_metrics import compute_metrics
     from arcade_agent.tools.detect_smells import detect_smells
-    from arcade_agent.tools.recover import recover
 
     repo, graph = ingest_and_parse(source, language, source_root, use_cache=use_cache)
     print(f"      recovering ({algorithm}) ...", flush=True)
-    kwargs = {"num_clusters": num_clusters} if num_clusters is not None else {}
-    arch = recover(graph, algorithm=algorithm, **kwargs)
+    arch = recover_architecture(graph, algorithm, num_clusters)
     smells = detect_smells(arch, graph, use_llm=use_llm)
     metrics = compute_metrics(arch, graph)
     print(f"      {len(arch.components)} components, {len(smells)} smells", flush=True)

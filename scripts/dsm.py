@@ -19,7 +19,7 @@ import argparse
 import html as htmllib
 from pathlib import Path
 
-from _common import add_common_args, bootstrap, emit_summary, open_in_browser, recover_bundle
+from _common import add_common_args, bootstrap, emit_summary, open_in_browser, recover_bundle, report_path
 
 
 def _build_matrix(arch, graph):
@@ -120,10 +120,8 @@ def main() -> None:
     cyclic_pairs = [(names[i], names[j]) for i in range(n) for j in range(i + 1, n)
                     if w[i][j] and w[j][i]]
 
-    out = (Path(args.output).expanduser().resolve() if args.output
-           else Path.cwd() / "arcade-report" / f"{bundle['repo'].name}-dsm.html")
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(_render_html(bundle["repo"].name, names, w))
+    out = report_path(args.output, f"{bundle['repo'].name}-dsm.html")
+    out.write_text(_render_html(bundle["repo"].name, names, w), encoding="utf-8")
 
     emit_summary({
         "command": "dsm",

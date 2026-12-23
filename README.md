@@ -112,6 +112,11 @@ first — the easy way is [from PyPI](https://pypi.org/project/arcade-agent/)
 pip install arcade-agent
 ```
 
+Version 0.7.0 and older miss dependencies that are used only at file level and
+can match a library import to your own code by its last name. `guard.py` can then
+pass or fail wrongly, so the scripts print a warning (and add it to the summary
+JSON) until you upgrade.
+
 Alternatively, for development against a
 [checkout](https://github.com/arcade-agent/arcade-agent): create its virtualenv
 (`pip install -e ".[dev]"`) and tell the skill where it lives — the scripts
@@ -177,6 +182,14 @@ This is the **default report**: a self-contained static HTML page (component
 diagram, smells, metrics). For an *explorable* version of the same analysis —
 click a component to drill in — use the optional **interactive report (#11)**;
 it's an alternative, not a replacement.
+
+With `pkg` every script reports on the folders as they are. arcade-agent's own
+`pkg` recovery also moves entities that only use one other folder into that
+folder, which raises the scores and can hide a cycle; `analyze.py` lists that view
+second, under `recovered`, with what it moved and which dependencies it hides.
+Gates on metrics (`validate.py` rules, `min_turbomq` in a guard spec) therefore
+see lower values than with earlier versions of this skill; check their limits
+once after updating.
 
 Options: `--language/-l`, `--algorithm/-a` (`pkg` default, `wca`/`acdc`/`arc`/`limbo`),
 `--num-clusters/-n`, `--source-root` (e.g. `src/main/java`), `--use-llm`,
@@ -357,6 +370,7 @@ arcade-analyze-skill/
 │   ├── _spec.py                  # arcade-guard: architecture-contract engine
 │   ├── guard.py                  # arcade-guard CLI (init/check/propose/preview/...)
 │   └── guard_mcp.py              # arcade-guard MCP server (agent-callable tools)
+├── tests/                        # end-to-end checks (python -m unittest discover -s tests)
 ├── assets/                       # rules + CI gates + guard spec/hooks/templates
 ├── examples/                     # committed demo reports + run_demo.sh
 ├── references/algorithms.md      # algorithm / smell / metric reference

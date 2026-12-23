@@ -18,7 +18,7 @@ import argparse
 import re
 from pathlib import Path
 
-from _common import add_common_args, bootstrap, emit_summary, recover_bundle
+from _common import add_common_args, bootstrap, emit_summary, recover_bundle, report_path
 
 
 def _ident(name: str) -> str:
@@ -93,14 +93,14 @@ def main() -> None:
     if args.output:
         o = Path(args.output).expanduser().resolve()
         base = o / f"{repo.name}-c4" if o.is_dir() else o.with_suffix("")
+        base.parent.mkdir(parents=True, exist_ok=True)
     else:
-        base = Path.cwd() / "arcade-report" / f"{repo.name}-c4"
-    base.parent.mkdir(parents=True, exist_ok=True)
+        base = report_path(None, f"{repo.name}-c4")
 
     puml_path = base.with_suffix(".puml")
     dsl_path = base.with_suffix(".dsl")
-    puml_path.write_text(_puml(repo.name, arch, deps))
-    dsl_path.write_text(_dsl(repo.name, arch, deps))
+    puml_path.write_text(_puml(repo.name, arch, deps), encoding="utf-8")
+    dsl_path.write_text(_dsl(repo.name, arch, deps), encoding="utf-8")
 
     emit_summary({
         "command": "c4",

@@ -28,7 +28,7 @@ import json
 import os
 from pathlib import Path
 
-from _common import bootstrap, recover_bundle
+from _common import bootstrap, recover_bundle, warnings
 import _spec as S
 
 # Resolve arcade-agent and put it on sys.path up front (errors clearly if unset).
@@ -70,7 +70,7 @@ def _run_check(source: str, language: str | None, source_root: str | None, spec:
     bp = Path(source) / ".arcade" / "baseline.json"
     if bp.is_file():
         try:
-            baseline = json.loads(bp.read_text())
+            baseline = json.loads(bp.read_text(encoding="utf-8"))
         except Exception:
             baseline = None
     violations = S.check_conformance(sp, graph, ent2comp, cedges,
@@ -96,6 +96,9 @@ def check_architecture(source: str = ".", language: str | None = None,
         "violations": [{"id": x["id"], "severity": x["severity"], "rule": x["rule"],
                         "message": x["message"], "fix": x["fix"]} for x in v[:40]],
     }
+    if warnings:
+        # "warnings" is the number of warn-level violations.
+        out["notices"] = warnings
     return json.dumps(out)
 
 

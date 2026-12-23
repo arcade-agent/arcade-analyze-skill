@@ -130,7 +130,7 @@ def cmd_init(args) -> int:
     out = Path(args.output or "architecture.spec.json").expanduser()
     if out.exists() and not args.force:
         sys.exit(f"[arcade-guard] {out} exists. Use --force to overwrite.")
-    out.write_text(json.dumps(tpl, indent=2) + "\n")
+    out.write_text(json.dumps(tpl, indent=2) + "\n", encoding="utf-8")
     print(f"Wrote {args.template} architecture spec to {out}")
     print("Edit the `match` globs to fit your layout, then run: guard.py check <source>")
     emit_summary({"command": "guard:init", "template": args.template, "spec": str(out)})
@@ -151,7 +151,7 @@ def _conformance(args):
     bpath = Path(args.source) / ".arcade" / "baseline.json"
     if bpath.is_file():
         try:
-            baseline = json.loads(bpath.read_text())
+            baseline = json.loads(bpath.read_text(encoding="utf-8"))
         except Exception:
             baseline = None
 

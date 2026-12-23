@@ -30,12 +30,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from _common import add_common_args, bootstrap, emit_summary, ingest_and_parse
-
-
-def _recover(graph, algorithm: str):
-    from arcade_agent.tools.recover import recover
-    return recover(graph, algorithm=algorithm)
+from _common import add_common_args, bootstrap, emit_summary, ignore_cache, ingest_and_parse, recover_architecture
 
 
 def cmd_summarize(args) -> dict:
@@ -44,13 +39,14 @@ def cmd_summarize(args) -> dict:
     if args.source_root:
         src = str(Path(args.source) / args.source_root)
     result = summarize(src, language=args.language, focus=args.focus)
+    ignore_cache(src)
     return {"command": "query:summarize", "focus": args.focus, **result}
 
 
 def cmd_explain(args) -> dict:
     from arcade_agent.tools.explain_component import explain_component
     repo, graph = ingest_and_parse(args.source, args.language, args.source_root)
-    arch = _recover(graph, args.algorithm)
+    arch = recover_architecture(graph, args.algorithm)
     result = explain_component(arch, graph, args.component)
     return {"command": "query:explain", "component": args.component, **result}
 
@@ -58,7 +54,7 @@ def cmd_explain(args) -> dict:
 def cmd_find(args) -> dict:
     from arcade_agent.tools.find_relevant import find_relevant
     repo, graph = ingest_and_parse(args.source, args.language, args.source_root)
-    arch = _recover(graph, args.algorithm)  # enables component-aware boosting
+    arch = recover_architecture(graph, args.algorithm)  # enables component-aware boosting
     result = find_relevant(graph, args.query, architecture=arch, top_k=args.top_k)
     return {"command": "query:find", **result}
 
@@ -66,7 +62,7 @@ def cmd_find(args) -> dict:
 def cmd_ask(args) -> dict:
     from arcade_agent.tools.query import query
     repo, graph = ingest_and_parse(args.source, args.language, args.source_root)
-    arch = _recover(graph, args.algorithm)
+    arch = recover_architecture(graph, args.algorithm)
     result = query(arch, graph, args.question, entity=args.entity, component=args.component)
     return {"command": "query:ask", "question": args.question, **result}
 

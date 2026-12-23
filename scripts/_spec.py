@@ -25,7 +25,7 @@ from pathlib import Path
 
 
 def load_spec(path: str | Path) -> dict:
-    spec = json.loads(Path(path).read_text())
+    spec = json.loads(Path(path).read_text(encoding="utf-8"))
     spec.setdefault("components", [])
     spec.setdefault("layers", [])
     spec.setdefault("allow", [])

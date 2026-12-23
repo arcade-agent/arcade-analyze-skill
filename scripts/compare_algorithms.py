@@ -24,6 +24,8 @@ from _common import (
     bootstrap,
     emit_summary,
     ingest_and_parse,
+    recover_architecture,
+    report_path,
     open_in_browser,
 )
 
@@ -63,7 +65,6 @@ def main() -> None:
     from arcade_agent.exporters.html import AlgorithmResult, export_comparison_html
     from arcade_agent.tools.compute_metrics import compute_metrics
     from arcade_agent.tools.detect_smells import detect_smells
-    from arcade_agent.tools.recover import recover
 
     print(f"[1/2] Ingesting {args.source} ...", flush=True)
     print("[2/2] Parsing dependencies (shared across algorithms) ...", flush=True)
@@ -73,10 +74,7 @@ def main() -> None:
     summary_rows: list[dict] = []
     for algo in algorithms:
         print(f"  [{algo.upper()}] recover ...", flush=True)
-        kwargs = {}
-        if args.num_clusters is not None:
-            kwargs["num_clusters"] = args.num_clusters
-        arch = recover(graph, algorithm=algo, **kwargs)
+        arch = recover_architecture(graph, algo, args.num_clusters)
 
         use_llm = args.use_llm and algo in LLM_ALGORITHMS
         smells = detect_smells(arch, graph, use_llm=use_llm)
@@ -107,11 +105,7 @@ def main() -> None:
         })
         print(f"        {len(arch.components)} components, {len(smells)} smells", flush=True)
 
-    if args.output:
-        out = Path(args.output).expanduser().resolve()
-    else:
-        out = Path.cwd() / "arcade-report" / f"{repo.name}-comparison.html"
-    out.parent.mkdir(parents=True, exist_ok=True)
+    out = report_path(args.output, f"{repo.name}-comparison.html")
 
     print("Generating comparison report ...", flush=True)
     html_path = export_comparison_html(repo.name, repo.version, graph, results, out)

@@ -9,7 +9,7 @@ compare algorithms.
 
 | Value   | Name | How it groups | LLM? | When to use |
 |---------|------|---------------|:----:|-------------|
-| `pkg`   | Package-based | By package / directory structure | No | **Default.** Fast, deterministic, no LLM. Best first look at any codebase; mirrors how developers already organize the code. |
+| `pkg`   | Package-based | By package / directory, as the code is laid out (without the entity moves of arcade-agent's own `pkg`, which `analyze.py` lists under `recovered`) | No | **Default.** Fast, deterministic, no LLM. Best first look at any codebase; mirrors how developers already organize the code. |
 | `wca`   | Weighted Cluster Analysis | Agglomerative clustering on structural dependency similarity | No | Structure-driven grouping that ignores package boundaries — surfaces de facto modules that cut across packages. Set `-n` for target count. |
 | `acdc`  | ACDC | Pattern-based (subgraph dominator / body patterns) | No | Classic pattern recovery; good when the system has clear subsystem hubs. |
 | `arc`   | ARC | Concern-based clustering using LLM concern vectors + JS divergence | Yes | Semantic grouping by *what each entity is about*, not just who it calls. Needs `--use-llm`-style Claude access. |

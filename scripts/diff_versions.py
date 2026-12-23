@@ -22,7 +22,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _common import add_common_args, bootstrap, emit_summary
+from _common import add_common_args, bootstrap, emit_summary, recover_architecture
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -47,17 +47,16 @@ def _smell_key(smell) -> tuple:
     return (_smell_name(smell), tuple(sorted(smell.affected_components or [])))
 
 
-def _recover_at_ref(clone: Path, ref: str, language: str | None,
+def _recover_at_ref(clone: Path, ref: str, commit: str, language: str | None,
                     source_root: str | None, algorithm: str):
-    """Check out `ref` in the clone and run ingest -> parse -> recover -> smells -> metrics."""
+    """Check out `commit` (what `ref` names) in the clone and run ingest -> parse -> recover -> smells -> metrics."""
     from arcade_agent.tools.compute_metrics import compute_metrics
     from arcade_agent.tools.detect_smells import detect_smells
     from arcade_agent.tools.ingest import ingest
     from arcade_agent.tools.parse import parse
-    from arcade_agent.tools.recover import recover
 
     print(f"  [{ref}] checkout ...", flush=True)
-    _git(clone, "checkout", "--quiet", ref)
+    _git(clone, "checkout", "--quiet", commit)
 
     # Join source_root to the clone ourselves (ingest treats it as cwd-relative).
     source_dir = str((clone / source_root).resolve()) if source_root else str(clone)
@@ -70,7 +69,7 @@ def _recover_at_ref(clone: Path, ref: str, language: str | None,
                   files=[str(f) for f in repo.source_files], use_cache=False)
     if graph.num_entities == 0:
         sys.exit(f"[arcade-analyze] No entities extracted at ref '{ref}'.")
-    arch = recover(graph, algorithm=algorithm)
+    arch = recover_architecture(graph, algorithm)
     smells = detect_smells(arch, graph)
     metrics = compute_metrics(arch, graph)
     print(f"        {graph.num_entities} entities, {len(arch.components)} components, "
@@ -185,6 +184,11 @@ def main() -> None:
         sys.exit(f"[arcade-analyze] {repo_path} is not a git repository (no .git). "
                  "diff needs a local git repo to check out the two refs.")
 
+    # Resolve both refs before anything is checked out: a checkout moves HEAD, so
+    # `--to HEAD` in the clone would name the commit of `--from`.
+    from_commit = _git(repo_path, "rev-parse", "--verify", f"{args.frm}^{{commit}}").strip()
+    to_commit = _git(repo_path, "rev-parse", "--verify", f"{args.to}^{{commit}}").strip()
+
     bootstrap(args.arcade_home)
     from arcade_agent.tools.compare import compare
 
@@ -195,9 +199,9 @@ def main() -> None:
         subprocess.run(["git", "clone", "--quiet", str(repo_path), str(clone)], check=True)
 
         print(f"Analyzing ref '{args.frm}' ...", flush=True)
-        frm = _recover_at_ref(clone, args.frm, args.language, args.source_root, args.algorithm)
+        frm = _recover_at_ref(clone, args.frm, from_commit, args.language, args.source_root, args.algorithm)
         print(f"Analyzing ref '{args.to}' ...", flush=True)
-        to = _recover_at_ref(clone, args.to, args.language, args.source_root, args.algorithm)
+        to = _recover_at_ref(clone, args.to, to_commit, args.language, args.source_root, args.algorithm)
 
         drift = compare(frm["arch"], to["arch"])
 
@@ -212,7 +216,7 @@ def main() -> None:
         if args.output:
             out = Path(args.output).expanduser().resolve()
             out.parent.mkdir(parents=True, exist_ok=True)
-            out.write_text(md)
+            out.write_text(md, encoding="utf-8")
             print(f"\nDrift report written to: {out}")
 
         matches = drift["matches"]
